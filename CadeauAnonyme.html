@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tirage au sort de Noël</title>
+<style>
+  :root { --pin:#12372a; --pin-clair:#1d4d3b; --etiquette:#fbf7ef; --ficelle:#b3262d; --encre:#1c2a24; --or:#d9a441; --whatsapp:#1f7a4d; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px;
+    background: radial-gradient(circle at 50% 0%, var(--pin-clair), var(--pin) 70%);
+    font-family: Georgia, "Times New Roman", serif; color: var(--encre); }
+  .etiquette { position:relative; width:100%; max-width:420px; background:var(--etiquette);
+    padding:56px 24px 28px; clip-path: polygon(0 28px, 28px 0, calc(100% - 28px) 0, 100% 28px, 100% 100%, 0 100%);
+    box-shadow:0 20px 40px rgba(0,0,0,.35); }
+  .etiquette::before { content:""; position:absolute; top:20px; left:50%; width:14px; height:14px;
+    margin-left:-7px; border-radius:50%; background:var(--pin); box-shadow: inset 0 0 0 3px var(--or); }
+  h1 { font-size:1.7rem; line-height:1.2; margin:0 0 8px; text-align:center; }
+  p { line-height:1.5; margin:0 0 16px; }
+  .centre { text-align:center; }
+  label { display:block; font-weight:bold; margin-bottom:6px; }
+  input { width:100%; padding:12px; font:inherit; font-size:1rem; margin-bottom:12px;
+    border:2px solid var(--encre); border-radius:8px; background:#fff; }
+  button { font:inherit; font-weight:bold; font-size:1rem; cursor:pointer; width:100%;
+    padding:14px; border:0; border-radius:8px; background:var(--ficelle); color:#fff; margin-top:12px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.secondaire { background:transparent; color:var(--encre); border:2px solid var(--encre); }
+  ul { list-style:none; padding:0; margin:16px 0 0; }
+  .participant { display:flex; justify-content:space-between; align-items:center; gap:8px;
+    padding:8px 0; border-top:1px dashed #bbb; }
+  .participant:first-child { border-top:0; }
+  .participant small { display:block; color:#5b6862; }
+  .participant button { width:auto; margin:0; padding:6px 10px; font-size:.85rem;
+    background:transparent; color:var(--ficelle); border:1px solid var(--ficelle); }
+  .lien { display:grid; gap:8px; padding:12px 0; border-top:1px dashed #bbb; }
+  .lien:first-child { border-top:0; }
+  .lien button { margin-top:0; padding:10px; }
+  a.whatsapp { display:block; text-align:center; text-decoration:none; padding:10px; border-radius:8px;
+    background:var(--whatsapp); color:#fff; font-weight:bold; }
+  .nom { font-size:2.6rem; text-align:center; margin:16px 0; color:var(--ficelle); font-weight:bold; min-height:3.2rem; }
+  .cache { display:none; }
+  .petit { font-size:.9rem; color:#5b6862; }
+  .erreur { color:var(--ficelle); min-height:1.4em; }
+  .revele { animation: tampon .35s ease-out; }
+  @keyframes tampon { from { transform:scale(1.4); opacity:0; } to { transform:scale(1); opacity:1; } }
+</style>
+</head>
+<body>
+<main class="etiquette">
+
+  <!-- 1. Organisateur : saisie des participants -->
+  <section id="orga">
+    <h1>Tirage au sort de Noël</h1>
+    <p class="centre">Ajoute chaque participant avec son numéro WhatsApp (3 minimum).</p>
+
+    <form id="form-participant" autocomplete="off">
+      <label for="nom">Prénom</label>
+      <input type="text" id="nom" placeholder="Sènami" required maxlength="40">
+      <label for="numero">Numéro WhatsApp</label>
+      <input type="tel" id="numero" inputmode="tel" placeholder="+229 01 45 78 96 32" required>
+      <button type="submit">Ajouter</button>
+    </form>
+
+    <p id="erreur" class="petit erreur" role="alert"></p>
+    <ul id="participants"></ul>
+    <button type="button" id="tirer" disabled>Lancer le tirage</button>
+  </section>
+
+  <!-- 2. Organisateur : distribution des liens -->
+  <section id="liens" class="cache">
+    <h1>C'est tiré !</h1>
+    <p class="centre petit">Envoie à chacun son lien en privé. Ne les ouvre pas, pour garder la surprise.</p>
+    <p id="avertissement" class="petit erreur cache">
+      Cette page est ouverte depuis un fichier local : ces liens ne fonctionneront que sur cet appareil.
+      Héberge d'abord la page (GitHub Pages, Netlify…) puis refais le tirage.
+    </p>
+    <div id="liste"></div>
+    <button class="secondaire" type="button" id="refaire">Refaire le tirage</button>
+  </section>
+
+  <!-- 3. Participant : révélation -->
+  <section id="resultat" class="cache">
+    <h1 id="salut"></h1>
+    <p class="centre">Tu offres un cadeau à…</p>
+    <div class="nom" id="cible"></div>
+    <button type="button" id="reveler">Découvrir</button>
+    <p class="petit centre" style="margin-top:16px">Garde ce nom secret jusqu'à Noël.</p>
+  </section>
+
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const CLE_STOCKAGE = "tirage-noel-participants";
+
+  /* ---------- Encodage des liens (base64url, compatible UTF-8) ---------- */
+  function encoder(obj) {
+    const octets = new TextEncoder().encode(JSON.stringify(obj));
+    let bin = "";
+    octets.forEach(o => bin += String.fromCharCode(o));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function decoder(txt) {
+    const b64 = txt.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - b64.length % 4) % 4));
+    const octets = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const obj = JSON.parse(new TextDecoder().decode(octets));
+    if (typeof obj.d !== "string" || typeof obj.r !== "string") throw new Error("lien invalide");
+    return obj;
+  }
+
+  /* ---------- Numéros WhatsApp : format international, chiffres seulement ---------- */
+  function normaliserNumero(brut) {
+    const texte = brut.trim();
+    let n = texte.replace(/\D/g, "");
+    if (!texte.startsWith("+") && n.startsWith("00")) n = n.slice(2);
+    // Numéro béninois saisi en local (01XXXXXXXX) : on ajoute l'indicatif 229
+    if (/^01\d{8}$/.test(n)) n = "229" + n;
+    return /^\d{8,15}$/.test(n) ? n : null;
+  }
+
+  /* ---------- Tirage : aucun participant ne se tire lui-même ---------- */
+  function melanger(tab) {
+    const m = [...tab];
+    for (let i = m.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [m[i], m[j]] = [m[j], m[i]];
+    }
+    return m;
+  }
+  function tirer(liste) {
+    let receveurs;
+    do {
+      receveurs = melanger(liste);
+    } while (receveurs.some((r, i) => r === liste[i])); // on recommence si quelqu'un se tire lui-même
+    return liste.map((p, i) => ({ donneur: p, receveur: receveurs[i] }));
+  }
+
+  /* ---------- État ---------- */
+  let participants = [];
+  try { participants = JSON.parse(localStorage.getItem(CLE_STOCKAGE)) || []; } catch {}
+  function sauvegarder() {
+    try { localStorage.setItem(CLE_STOCKAGE, JSON.stringify(participants)); } catch {}
+  }
+
+  function montrer(id) {
+    ["orga", "liens", "resultat"].forEach(s => $(s).classList.toggle("cache", s !== id));
+  }
+
+  /* ---------- Affichage de la liste des participants ---------- */
+  function afficherParticipants() {
+    const ul = $("participants");
+    ul.innerHTML = "";
+    participants.forEach((p, i) => {
+      const li = document.createElement("li");
+      li.className = "participant";
+      const info = document.createElement("div");
+      const nom = document.createElement("strong");
+      nom.textContent = p.nom;
+      const tel = document.createElement("small");
+      tel.textContent = "+" + p.numero;
+      info.append(nom, tel);
+      const retirer = document.createElement("button");
+      retirer.type = "button";
+      retirer.textContent = "Retirer";
+      retirer.onclick = () => { participants.splice(i, 1); sauvegarder(); afficherParticipants(); };
+      li.append(info, retirer);
+      ul.appendChild(li);
+    });
+    $("tirer").disabled = participants.length < 3;
+  }
+
+  /* ---------- Ajout d'un participant ---------- */
+  $("form-participant").onsubmit = e => {
+    e.preventDefault();
+    const nom = $("nom").value.trim();
+    const numero = normaliserNumero($("numero").value);
+    $("erreur").textContent = "";
+
+    if (!nom) { $("erreur").textContent = "Le prénom est obligatoire."; return; }
+    if (!numero) { $("erreur").textContent = "Numéro invalide. Exemple : +229 01 45 78 96 32"; return; }
+    if (participants.some(p => p.nom.toLowerCase() === nom.toLowerCase())) {
+      $("erreur").textContent = "Ce prénom existe déjà. Ajoute une initiale pour les distinguer."; return;
+    }
+    if (participants.some(p => p.numero === numero)) {
+      $("erreur").textContent = "Ce numéro est déjà enregistré."; return;
+    }
+
+    participants.push({ nom, numero });
+    sauvegarder();
+    afficherParticipants();
+    e.target.reset();
+    $("nom").focus();
+  };
+
+  /* ---------- Lancement du tirage et génération des liens ---------- */
+  $("tirer").onclick = () => {
+    if (participants.length < 3) {
+      $("erreur").textContent = "Il faut au moins 3 participants.";
+      return;
+    }
+    const base = location.href.split("#")[0];
+    $("avertissement").classList.toggle("cache", location.protocol !== "file:");
+    $("liste").innerHTML = "";
+
+    tirer(participants).forEach(({ donneur, receveur }) => {
+      const lien = base + "#" + encoder({ d: donneur.nom, r: receveur.nom });
+      const message =
+        "Salut " + donneur.nom + " ! 🎄 Voici ton lien privé pour le tirage au sort de Noël : " + lien +
+        "\nOuvre-le seul(e) et garde le nom secret jusqu'à Noël 🎁";
+      const urlWhatsApp = "https://wa.me/" + donneur.numero + "?text=" + encodeURIComponent(message);
+
+      const div = document.createElement("div");
+      div.className = "lien";
+
+      const titre = document.createElement("strong");
+      titre.textContent = donneur.nom;
+
+      const wa = document.createElement("a");
+      wa.className = "whatsapp";
+      wa.href = urlWhatsApp;
+      wa.target = "_blank";
+      wa.rel = "noopener";
+      wa.textContent = "Envoyer sur WhatsApp";
+      wa.onclick = () => { wa.textContent = "Envoyé ✓ (renvoyer)"; };
+
+      const copier = document.createElement("button");
+      copier.type = "button";
+      copier.className = "secondaire";
+      copier.textContent = "Copier le lien";
+      copier.onclick = async () => {
+        try { await navigator.clipboard.writeText(lien); copier.textContent = "Lien copié ✓"; }
+        catch { prompt("Copie ce lien :", lien); }
+      };
+
+      div.append(titre, wa, copier);
+      $("liste").appendChild(div);
+    });
+    montrer("liens");
+  };
+
+  $("refaire").onclick = () => { $("erreur").textContent = ""; montrer("orga"); };
+
+  /* ---------- Vue participant : lien privé ouvert ---------- */
+  if (location.hash.length > 1) {
+    try {
+      const { d, r } = decoder(location.hash.slice(1));
+      $("salut").textContent = "Salut " + d + " !";
+      $("reveler").onclick = () => {
+        $("cible").textContent = r;
+        $("cible").classList.add("revele");
+        $("reveler").classList.add("cache");
+      };
+      montrer("resultat");
+    } catch {
+      $("erreur").textContent = "Ce lien n'est pas valide. Demande-en un nouveau.";
+    }
+  }
+
+  afficherParticipants();
+</script>
+</body>
+</html>
